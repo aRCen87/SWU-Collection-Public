@@ -40,7 +40,7 @@ jobs:
                           prefix = response.read()
                       with Image.open(BytesIO(prefix)) as art:
                           art.load()
-                              if min(art.size) < 80:
+                          if min(art.size) < 80:
                               raise ValueError(f"Undersized image {art.size}")
                       return None
                   except (OSError, ValueError) as error:
