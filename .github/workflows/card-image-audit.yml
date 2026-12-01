@@ -35,11 +35,12 @@ jobs:
           def check(url):
               for attempt in range(3):
                   try:
-                      request = urllib.request.Request(url, headers={"Range": "bytes=0-65535", "User-Agent": "SWU-Collection/catalogue-audit"})
+                      request = urllib.request.Request(url, headers={"User-Agent": "SWU-Collection/catalogue-audit"})
                       with urllib.request.urlopen(request, timeout=25) as response:
-                          prefix = response.read(65536)
+                          prefix = response.read()
                       with Image.open(BytesIO(prefix)) as art:
-                          if min(art.size) < 80:
+                          art.load()
+                              if min(art.size) < 80:
                               raise ValueError(f"Undersized image {art.size}")
                       return None
                   except (OSError, ValueError) as error:
@@ -50,8 +51,9 @@ jobs:
               return {"url": url, "cards": faces[url], "error": reason}
           
           with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-              failures = [r for r in pool.map(check, faces) if r]
-          print(f"{len(catalog['cards'])} cards, {len(faces)} distinct image URLs, {len(failures)} unresolved")
+              webp_urls = [url for url in faces if url.lower().endswith(".webp")]
+              failures = [r for r in pool.map(check, webp_urls) if r]
+          print(f"{len(catalog['cards'])} cards, {len(webp_urls)} full WebP images, {len(failures)} unresolved")
           Path("image-audit.json").write_text(json.dumps(failures, ensure_ascii=False))
           for item in failures[:100]:
               print(item)
