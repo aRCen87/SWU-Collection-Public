@@ -1,3 +1,8 @@
+## Version 0.9.12
+
+- Ajout des 60 Weekly Play des trois premières extensions, avec leurs visuels français.
+- Ajout de 197 autres références, dont 187 promos P26, et de leurs visuels disponibles.
+
 ## Version 0.9.11
 
 - Proxies : les deux faces des leaders sont automatiquement incluses dans le PDF, avec la même quantité pour chaque face.

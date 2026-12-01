@@ -2,6 +2,7 @@
 """Build compact offline image signatures from exact catalogue artwork URLs."""
 import argparse, base64, concurrent.futures, gzip, hashlib, io, json, pathlib, time, urllib.request
 from PIL import Image, ImageOps, ImageStat
+from card_art_identity import ARTWORK_PREFIXES
 
 
 def signature(image, size=(8,12)):
@@ -50,7 +51,7 @@ def main():
             if not file.exists():
                 if a.cached_only:raise FileNotFoundError('not cached')
                 download_url=thumbnails.get(url.replace('com//','com/'),url)
-                if not download_url.startswith('https://cdn.starwarsunlimited.com/'):raise ValueError('untrusted image host')
+                if not download_url.startswith(ARTWORK_PREFIXES):raise ValueError('untrusted image host')
                 req=urllib.request.Request(download_url,headers={'User-Agent':'SWU-Collection/1.0'})
                 for attempt in range(3):
                     try:

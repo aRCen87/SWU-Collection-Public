@@ -278,7 +278,7 @@ counts = Counter(card["s"] for card in cards)
 sets = []
 for code, count in counts.items():
     source_set = next((c.get("set", {}) for c in source if c.get("set", {}).get("code") == code), {})
-    original = source_set.get("name", code)
+    original = source_set.get("name") or previous_sets.get(code, {}).get("name") or code
     release_date = release_date_for(code, release_dates, source_set.get("releaseDate", ""), previous_sets.get(code, {}).get("releaseDate", ""))
     sets.append({"code": code, "name": SET_NAMES.get(code, original), "releaseDate": release_date, "cardCount": count})
 

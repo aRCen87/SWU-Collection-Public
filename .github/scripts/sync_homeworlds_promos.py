@@ -170,6 +170,8 @@ def main():
     if not args.metadata_only:
         visual['entries'] = [r for r in visual['entries'] if (r[0], r[1]) not in target_keys] + visuals
     catalog['updatedAt'] = datetime.now(timezone.utc).isoformat()
+    from supplemental_artwork import restore_supplement
+    restore_supplement(catalog, details, art, finishes)
     outputs = {'catalog-fr.json': json.dumps(catalog, ensure_ascii=False, separators=(',', ':')).encode()}
     for name, payload in [('card-details.json.gz', details), ('card-art-languages.json.gz', art),
                           ('card-print-finishes.json.gz', finishes)] + ([] if args.metadata_only else [('scan-visual-index.json.gz', visual)]):

@@ -5,7 +5,7 @@ import json
 import sys
 import zipfile
 from pathlib import Path
-from card_art_identity import language_marker
+from card_art_identity import ARTWORK_PREFIXES, language_marker
 
 
 def verify(apk_path):
@@ -41,7 +41,7 @@ def verify(apk_path):
     if art.get("format") != "SWU_CARD_ART_LANGUAGES" or not art.get("cards"):
         raise ValueError("Invalid localized artwork")
     urls = art.get("urls")
-    if not isinstance(urls,list) or not all(isinstance(face,str) and (not face or face.startswith("https://cdn.starwarsunlimited.com/")) for face in urls):
+    if not isinstance(urls,list) or not all(isinstance(face,str) and (not face or face.startswith(ARTWORK_PREFIXES)) for face in urls):
         raise ValueError("Invalid localized URL dictionary")
     def verify_faces(reference,faces):
         if set(faces) != {"FR","EN","DE","ES","IT"}:

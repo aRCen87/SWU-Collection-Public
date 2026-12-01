@@ -15,6 +15,10 @@ internal object CardLanguages {
     fun valid(value: String) = value in supported || value == UNKNOWN
     fun label(value: String) = when (value) { "FR" -> "Français"; "EN" -> "Anglais"; "DE" -> "Allemand"; "ES" -> "Espagnol"; "IT" -> "Italien"; else -> "À préciser" }
     internal fun imageLanguage(url: String): String? {
+        if (url.startsWith("https://static.swucards.fr/cards/fr/")) return "FR"
+        if (url.startsWith("https://cdn.swu-db.com/images/cards/") ||
+            url.startsWith("https://tcgplayer-cdn.tcgplayer.com/product/") ||
+            url.startsWith("https://raw.githubusercontent.com/aRCen87/SWU-Collection-Public/main/docs/card-images/g26/")) return "EN"
         val file=url.substringAfterLast('/')
         for (pattern in listOf("^card_SWH_\\d{2}(FR|EN|DE|ES|IT)_","^card_\\d+(FR|EN|DE|ES|IT)_","^card_[^_]+_(?:\\d+_)?(FR|EN|DE|ES|IT)_")) {
             val match=Regex(pattern,RegexOption.IGNORE_CASE).find(file)
