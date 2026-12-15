@@ -30,6 +30,21 @@ class OfficialWeeklyCollectionTest {
     }
     @After fun close() { db.close(); context.deleteDatabase("swu_collection.db") }
 
+    @Test fun strictParserRejectsMixedLabelsWhileThePublisherKeepsOnlySupportedTreatments() {
+        val mixed="""{"format":"SWU_PRINT_FINISHES","cards":{
+            "SOR:236":["Foil","Normale","invented","Foil"],
+            "SOROP:012":["Foil","Weekly Play","GC Prize Wall Foil"],
+            "ZZ:001":["invented"]
+        }}"""
+        assertTrue(runCatching { ScanPrintCatalogue.parse(mixed) }.exceptionOrNull() is IllegalArgumentException)
+        val tolerant=ScanPrintCatalogue.parsePublisherAsset(mixed)
+        assertEquals(listOf("Normale","Foil"),tolerant["SOR:236"])
+        assertEquals(setOf("Weekly Play","Foil"),tolerant["SOROP:012"]?.toSet())
+        assertFalse("ZZ:001" in tolerant)
+        val invalidShape="""{"format":"SWU_PRINT_FINISHES","cards":{"SOR:236":{}}}"""
+        assertTrue(runCatching { ScanPrintCatalogue.parsePublisherAsset(invalidShape) }.isFailure)
+    }
+
     @Test fun shippedCatalogueSurvivesUnrecognizedEventFinishInAnotherRow() {
         val asset = try { context.assets.open("card-print-finishes.json") }
             catch (_: java.io.FileNotFoundException) { context.assets.open("card-print-finishes.json.gz") }
@@ -38,13 +53,14 @@ class OfficialWeeklyCollectionTest {
             (if (gzipped) GZIPInputStream(stream) else stream).bufferedReader().use { it.readText() }
         }
         assertTrue(raw.contains("GC Prize Wall Foil"))
-        val recognized=ScanPrintCatalogue.parse(raw)
+        val recognized=ScanPrintCatalogue.parsePublisherAsset(raw)
         assertTrue(recognized.size > 8000)
         for ((set,interval) in listOf("SOROP" to (12..20), "SHDOP" to (13..20))) {
             val actual=recognized.filter { (k,f)->k.startsWith(set+":")&&"Foil" in f }.keys
             assertEquals(interval.map{ set+":"+it.toString().padStart(3,'0') }.toSet(),actual)
         }
         assertEquals(setOf("Weekly Play","Foil"),ScanVariants.detect(sor).choices.toSet())
+        assertEquals(setOf("Weekly Play","Foil"),ScanVariants.detect(shd).choices.toSet())
         assertEquals(listOf("Weekly Play"),ScanVariants.detect(sorOnly).choices)
         assertFalse(CollectionVersion.WEEKLY_FOIL.matchesPrint(sorOnly))
     }
