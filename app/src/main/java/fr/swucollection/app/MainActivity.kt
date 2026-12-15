@@ -286,6 +286,7 @@ private fun CollectionScreen(
     }
     var quickCard by remember { mutableStateOf<CatalogCard?>(null) }
     var collectionQuickCard by remember { mutableStateOf<CatalogCard?>(null) }
+    var collectionActionHint by remember { mutableStateOf<CardPreviewEntry?>(null) }
     var inventoryAddCard by remember { mutableStateOf<CatalogCard?>(null) }
     var favoriteCard by remember { mutableStateOf<CatalogCard?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -368,6 +369,8 @@ private fun CollectionScreen(
     var previewVariant by remember { mutableStateOf("Normale") }
     var previewLanguage by remember { mutableStateOf("FR") }
     var collectionLanguage by rememberCollectionFilter("language", "Toutes")
+    var collectionVersionName by rememberCollectionFilter("version", CollectionVersion.ALL.name)
+    val collectionVersion = CollectionVersion.saved(collectionVersionName)
     val displayPrefs = LocalContext.current.getSharedPreferences("leader_view", 0)
     var leaderMode by remember { mutableStateOf(displayPrefs.getString("mode", "flip") ?: "flip") }
     var showReverse by remember { mutableStateOf(false) }
@@ -395,6 +398,11 @@ private fun CollectionScreen(
     }
 
 
+    fun openCollectionActions(card: CatalogCard) {
+        collectionActionHint = CardPreviewEntry(card, collectionVersion.defaultFinish(card),
+            collectionLanguage.takeIf { it in CardLanguages.supported } ?: card.language)
+        quickCard = card
+    }
     fun openPreview(card: CatalogCard, visible: List<CardPreviewEntry>, variant: String? = null, language: String = card.language) {
         previewPrint = null
         previewSession = CardPreviewSession.open(CardPreviewEntry(card, variant, language), visible)
@@ -529,8 +537,9 @@ private fun CollectionScreen(
         }
     }
     val total = remember(cards) { cards.sumOf { it.quantity } }
-    val copiesPerPrint = remember(cards) {
-        cards.groupBy { MarketPricing.key(it.setCode,it.number) + ":" + it.variant }
+    val copiesPerPrint = remember(cards, collectionLanguage, collectionVersion) {
+        cards.filter { collectionVersion.owns(it,collectionLanguage) }
+            .groupBy { MarketPricing.key(it.setCode,it.number) + ":" + it.variant }
             .mapValues { (_,rows) -> rows.sumOf { it.quantity } }
     }
     val collectionSearchIndex = remember(cards, catalogByKey, cardDetails) {
@@ -1303,7 +1312,7 @@ private fun CollectionScreen(
                     }
                     OutlinedButton(onClick = { collectionFiltersOpen = true }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
                         Icon(Icons.Default.Tune, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(5.dp))
-                        val count = collectionFilterCount(collectionSetFilter, collectionLanguage, collectionScope, collectionSort)
+                        val count = collectionFilterCount(collectionSetFilter, collectionLanguage, collectionScope, collectionSort, collectionVersion)
                         Text(if (count == 0) "Filtres" else "Filtres ($count)")
                     }
                     collectionActionsMenu()
@@ -1316,7 +1325,10 @@ private fun CollectionScreen(
                             Icon(Icons.Default.Close, "Effacer la recherche")
                         } }, modifier = Modifier.weight(1f))
                     IconButton(onClick = { openScanner() }) { Icon(Icons.Default.PhotoCamera, "Scanner") }
-                    OutlinedButton(onClick = { collectionFiltersOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Filtres") }
+                    OutlinedButton(onClick = { collectionFiltersOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        val count = collectionFilterCount(collectionSetFilter, collectionLanguage, collectionScope, collectionSort, collectionVersion)
+                        Text(if (count == 0) "Filtres" else "Filtres ($count)")
+                    }
                     collectionActionsMenu()
                 } else if (!scrollingMiniatureControls) Column(Modifier.fillMaxWidth()
                     .heightIn(max = 180.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) { collectionControls() }
@@ -1329,7 +1341,7 @@ private fun CollectionScreen(
                 if (compactCollectionLayout) collectionScopeControls()
                 collectionExtensionControl()
                 TextButton(onClick = {
-                    search = ""; collectionSetFilter = "Toutes"; collectionLanguage = "Toutes"; collectionView = "Visuel"
+                    search = ""; collectionSetFilter = "Toutes"; collectionLanguage = "Toutes"; collectionVersionName = CollectionVersion.ALL.name; collectionView = "Visuel"
                     savedCollectionSort = CollectionPriceSort.CATALOG.name; collectionScope = "Possédées"
                     ownershipFilter = "Toutes"; favoriteFilterValue = "false"
                     collectionScaleValue = "1.0"; collectionSilhouettesValue = "false"; dimMissingValue = "true"
@@ -1377,6 +1389,18 @@ private fun CollectionScreen(
                 }
                 Text("Cote à l’unité · Cardmarket · fourchettes triées sur le minimum. Sans cote en fin de liste.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                var collectionVersionMenuOpen by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { collectionVersionMenuOpen = true }) { Text("Version : " + collectionVersion.label) }
+                    DropdownMenu(expanded = collectionVersionMenuOpen, onDismissRequest = { collectionVersionMenuOpen = false }) {
+                        CollectionVersion.entries.forEach { option ->
+                            DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                collectionVersionName = option.name
+                                collectionVersionMenuOpen = false
+                            })
+                        }
+                    }
+                }
                 var collectionLanguageMenuOpen by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(onClick = { collectionLanguageMenuOpen = true }) {
@@ -1400,12 +1424,14 @@ private fun CollectionScreen(
                     onSet = { collectionSetFilter = "Toutes" }, onScope = { collectionScope = "Possédées" },
                     onSort = { savedCollectionSort = CollectionPriceSort.CATALOG.name }, onSearch = { search = "" })
                 if (collectionLanguage != "Toutes") InputChip(true, { collectionLanguage = "Toutes" }, label = { Text(CardLanguages.label(collectionLanguage) + " ×") })
+                if (collectionVersion != CollectionVersion.ALL) InputChip(true,
+                    { collectionVersionName = CollectionVersion.ALL.name }, label = { Text(collectionVersion.label + " ×") })
                 }
-                val selectedOwned = remember(visibleCards, collectionSetFilter, collectionLanguage,
+                val selectedOwned = remember(visibleCards, collectionSetFilter, collectionLanguage, collectionVersion,
                     collectionScope, copiesPerPrint, collectionSort, collectionQuotes, favoriteKeys, collectionFavoritesOnly) {
                     sortCollectionByPrice(visibleCards.filter {
-                    (collectionSetFilter == "Toutes" || it.setCode == collectionSetFilter) &&
-                        (collectionLanguage == "Toutes" || it.language == collectionLanguage) &&
+                    collectionVersion.matchesSet(collectionSetFilter, it.setCode) &&
+                        collectionVersion.owns(it,collectionLanguage) &&
                         (!collectionFavoritesOnly || MarketPricing.key(it.setCode, it.number) in favoriteKeys) &&
                         (collectionScope != "Doublons" || (copiesPerPrint[MarketPricing.key(it.setCode,it.number) + ":" + it.variant] ?: 0) > 1)
                 }, collectionSort) {
@@ -1422,13 +1448,18 @@ private fun CollectionScreen(
                     (collectionView == "Visuel" && selectedOwned.isNotEmpty())) {
                     UnifiedCollectionCatalog(if (collectionScope in listOf("Possédées", "Doublons")) quickOwnedCatalog else allCatalog, cards, collectionScope, collectionSetFilter, collectionLanguage, search,
                         collectionView, cardDetails, Modifier.weight(1f),
-                        onPreview = { card, visible -> openPreview(card, visible.map { CardPreviewEntry(it) }) },
-                        onActions = { quickCard = it }, dimMissing = dimMissing,
+                        onPreview = { card, visible ->
+                            fun entry(print: CatalogCard) = CardPreviewEntry(print, collectionVersion.defaultFinish(print),
+                                collectionLanguage.takeIf { it in CardLanguages.supported } ?: print.language)
+                            val opened = entry(card)
+                            openPreview(card, visible.map(::entry), opened.variant, opened.language)
+                        },
+                        onActions = ::openCollectionActions, dimMissing = dimMissing,
                         header = if (scrollingMiniatureControls) collectionControls else null, sets = sets,
                         favoritesOnlyOverride = collectionFavoritesOnly, onFavoritesOnlyChange = { favoriteFilterValue = it.toString() },
                         cardScaleOverride = collectionCardScale, onCardScaleChange = { collectionScaleValue = it.toString() },
                         silhouettesOverride = collectionSilhouettes, onSilhouettesChange = { collectionSilhouettesValue = it.toString() },
-                        showDisplayOptions = false, showFavoritesControl = false, onQuickChange = ::quickStockChange, favoriteRevision = favoriteRevision, priceRefreshKey = collectionQuotes)
+                        showDisplayOptions = false, showFavoritesControl = false, onQuickChange = ::quickStockChange, favoriteRevision = favoriteRevision, priceRefreshKey = collectionQuotes, version = collectionVersion)
                 } else {
                 if (!scrollingMiniatureControls && selectedOwned.isNotEmpty()) Text(if (compactCollectionLayout) "${selectedOwned.sumOf { it.quantity }} exemplaires affichés"
                     else "${selectedOwned.map { MarketPricing.key(it.setCode,it.number) + ":" + it.variant }.distinct().size} références et variantes possédées · ${selectedOwned.sumOf { it.quantity }} exemplaires", fontSize = 12.sp)
@@ -1439,7 +1470,7 @@ private fun CollectionScreen(
                     if (!compactCollectionLayout) Text("0 références et variantes possédées · 0 exemplaires", fontSize = 12.sp)
                     if (collectionScope == "Doublons") Text("Filtre Doublons actif", color = MaterialTheme.colorScheme.primary)
                     Text(if (cards.isEmpty()) "Ta collection est vide. Scanne ta première carte pour commencer." else "Aucune carte possédée ne correspond aux filtres.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (cards.isNotEmpty()) TextButton(onClick = { search = ""; collectionSetFilter = "Toutes"; collectionScope = "Possédées"; collectionLanguage = "Toutes"; favoriteFilterValue = "false"; savedCollectionSort = CollectionPriceSort.CATALOG.name }) { Text("Afficher toute ma collection") }
+                    if (cards.isNotEmpty()) TextButton(onClick = { search = ""; collectionSetFilter = "Toutes"; collectionScope = "Possédées"; collectionLanguage = "Toutes"; collectionVersionName = CollectionVersion.ALL.name; favoriteFilterValue = "false"; savedCollectionSort = CollectionPriceSort.CATALOG.name }) { Text("Afficher toute ma collection") }
                     }
                 } else if (privateLayout && collectionView != "Miniatures") {
                     val groups = remember(selectedOwned, allCatalog, cardDetails) {
@@ -1488,8 +1519,8 @@ private fun CollectionScreen(
                                 val onOpen: (CollectionCard, CatalogCard) -> Unit = { owned, card ->
                                     openPreview(card, familyPreviewEntries(groups, owned, catalogByKey), owned.variant, owned.language)
                                 }
-                                if (miniatures) OwnedMiniatureTile(rows, catalogByKey, onOpen, onLongPress = { quickCard = it }, favorite = MarketPricing.key(rows.first().setCode, rows.first().number) in favoriteKeys, onFavorite = { catalogByKey[MarketPricing.key(rows.first().setCode, rows.first().number)]?.let(::toggleFavorite) })
-                                else PremiumOwnedTile(rows, catalogByKey, collectionQuotes, premierLegality.status(rows.first()), onOpen, onLongPress = { quickCard = it }, favorite = MarketPricing.key(rows.first().setCode, rows.first().number) in favoriteKeys, onFavorite = { catalogByKey[MarketPricing.key(rows.first().setCode, rows.first().number)]?.let(::toggleFavorite) })
+                                if (miniatures) OwnedMiniatureTile(rows, catalogByKey, onOpen, onLongPress = ::openCollectionActions, favorite = MarketPricing.key(rows.first().setCode, rows.first().number) in favoriteKeys, onFavorite = { catalogByKey[MarketPricing.key(rows.first().setCode, rows.first().number)]?.let(::toggleFavorite) })
+                                else PremiumOwnedTile(rows, catalogByKey, collectionQuotes, premierLegality.status(rows.first()), onOpen, onLongPress = ::openCollectionActions, favorite = MarketPricing.key(rows.first().setCode, rows.first().number) in favoriteKeys, onFavorite = { catalogByKey[MarketPricing.key(rows.first().setCode, rows.first().number)]?.let(::toggleFavorite) })
                             }
                         }
                     }
@@ -1503,7 +1534,7 @@ private fun CollectionScreen(
                                 onPreview = { owned, card -> openPreview(card,
                                     familyPreviewEntries(groups, owned, catalogByKey), owned.variant, owned.language) },
                                 onQuantity = { id, delta -> database.changeQuantity(id, delta); refresh() },
-                                onLanguage = { editingOwnedLanguage = it; languageError = null }, openDirect = privateLayout, onLongPress = { quickCard = it })
+                                onLanguage = { editingOwnedLanguage = it; languageError = null }, openDirect = privateLayout, onLongPress = ::openCollectionActions)
                         }
                     }
                 } else {
@@ -1522,7 +1553,7 @@ private fun CollectionScreen(
                             }) {
                                 Column(Modifier.fillMaxWidth().combinedClickable(
                                     onClick = { catalogMatch?.let { openPreview(it, listOf(CardPreviewEntry(it, card.variant, card.language)), card.variant, card.language) } },
-                                    onLongClickLabel = "Gérer cette carte", onLongClick = { quickCard = catalogMatch }
+                                    onLongClickLabel = "Gérer cette carte", onLongClick = { catalogMatch?.let(::openCollectionActions) }
                                 ).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (collectionView == "Visuel") {
@@ -1840,13 +1871,13 @@ private fun CollectionScreen(
         }
     }
     quickCard?.let { card ->
-        CardDestinationDialog(card, onDismiss = { quickCard = null },
+        CardDestinationDialog(card, onDismiss = { quickCard = null; collectionActionHint = null },
             onCollection = { quickCard = null; collectionQuickCard = card },
-            onDeck = { quickCard = null; addingToDeck = card },
-            onList = { quickCard = null; favoriteCard = card }, deckEnabled = !deckWorkspace)
+            onDeck = { quickCard = null; collectionActionHint = null; addingToDeck = card },
+            onList = { quickCard = null; collectionActionHint = null; favoriteCard = card }, deckEnabled = !deckWorkspace)
     }
     collectionQuickCard?.let { card ->
-        AlertDialog(onDismissRequest = { collectionQuickCard = null }, title = { Text("Ma collection · ${card.name}") }, text = {
+        AlertDialog(onDismissRequest = { collectionQuickCard = null; collectionActionHint = null }, title = { Text("Ma collection · ${card.name}") }, text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                 Text("Choisis la langue et la finition dans la fiche pour ajouter une nouvelle version.")
                 cards.filter { it.setCode.equals(card.setCode, true) && it.number == card.number }.forEach { row ->
@@ -1856,9 +1887,16 @@ private fun CollectionScreen(
                         database.changeQuantity(row.id, target - row.quantity); refresh()
                     })
                 }
-                Button(onClick = { collectionQuickCard = null; val print = ScanVariants.detect(card); pendingCollectionAdd = CollectionAddRequest(card, print.variant ?: print.choices.firstOrNull().orEmpty(), card.language) }) { Text("Ajouter un exemplaire…") }
+                Button(onClick = {
+                    collectionQuickCard = null
+                    val hint = collectionActionHint
+                    collectionActionHint = null
+                    val print = ScanVariants.detect(card)
+                    pendingCollectionAdd = CollectionAddRequest(card,
+                        hint?.variant ?: print.variant ?: print.choices.firstOrNull().orEmpty(), hint?.language ?: card.language)
+                }) { Text("Ajouter un exemplaire…") }
             }
-        }, confirmButton = { TextButton(onClick = { collectionQuickCard = null }) { Text("Fermer") } })
+        }, confirmButton = { TextButton(onClick = { collectionQuickCard = null; collectionActionHint = null }) { Text("Fermer") } })
     }
     favoriteCard?.let { card ->
         FavoriteListDialog(card, personalLists, onDismiss = { favoriteCard = null },

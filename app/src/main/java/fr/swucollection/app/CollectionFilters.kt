@@ -19,5 +19,5 @@ internal fun rememberCollectionFilter(key: String, fallback: String): MutableSta
 }
 
 /** Search is cleared independently; grouping and visual mode are display preferences. */
-internal fun collectionFilterCount(set: String, language: String, scope: String, sort: CollectionPriceSort): Int =
-    listOf(set != "Toutes", language != "Toutes", scope == "Doublons", sort != CollectionPriceSort.CATALOG).count { it }
+internal fun collectionFilterCount(set: String, language: String, scope: String, sort: CollectionPriceSort, version: CollectionVersion = CollectionVersion.ALL): Int =
+    listOf(set != "Toutes", language != "Toutes", scope == "Doublons", sort != CollectionPriceSort.CATALOG, version != CollectionVersion.ALL).count { it }

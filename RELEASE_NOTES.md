@@ -1,3 +1,9 @@
+## Version 0.9.13
+
+- Ma collection : filtre Version, avec le choix Weekly Play Foil et des quantités affichées selon la finition et la langue choisies.
+- Les 9 Weekly foil d’Étincelle de Rébellion et les 8 d’Ombres de la Galaxie sont accessibles sans dédoubler les cartes.
+- Vérification de la conservation des quantités modifiées après un échange et après restauration d’une sauvegarde locale.
+
 ## Version 0.9.12
 
 - Ajout des 60 Weekly Play des trois premières extensions, avec leurs visuels français.

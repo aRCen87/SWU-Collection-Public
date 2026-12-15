@@ -43,16 +43,20 @@ internal object UnifiedCollection {
     fun section(section: String) = if (section == "Extensions") "Collection" else section
     fun visibleHome(order: List<String>) = order.filter { it != "EXTENSIONS" }
     fun catalogCards(catalog: List<CatalogCard>, owned: List<CollectionCard>, scope: String,
-        set: String, language: String, query: String, details: CardDetails): List<CatalogCard> {
-        val keys = owned.filter { it.quantity > 0 && (language == "Toutes" || it.language == language) }
-            .map { MarketPricing.key(it.setCode, it.number) }.toSet()
+        set: String, language: String, query: String, details: CardDetails,
+        version: CollectionVersion = CollectionVersion.ALL): List<CatalogCard> {
+        val keys = quantities(owned, language, version).keys
         val search = DeckBrowser.searchKey(query)
         return catalog.filter { card ->
-            (set == "Toutes" || card.setCode.equals(set, true)) &&
+            version.matchesSet(set, card.setCode) && version.matchesPrint(card) &&
             (scope != "Manquantes" || MarketPricing.key(card.setCode, card.number) !in keys) &&
             (query.isBlank() || DeckBrowser.searchKey(card.name + " " + card.setCode + " " + card.number + " " + (details.get(card)?.englishName ?: "")).contains(search))
         }
     }
+
+    fun quantities(owned: List<CollectionCard>, language: String, version: CollectionVersion): Map<String,Int> =
+        owned.filter { version.owns(it,language) }
+            .groupBy { MarketPricing.key(it.setCode, it.number) }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
 }
 
 /** Catalogue and owned stock share the same screen, extension filter and action menu. */
@@ -65,7 +69,8 @@ internal fun UnifiedCollectionCatalog(catalog: List<CatalogCard>, owned: List<Co
     cardScaleOverride: Float? = null, onCardScaleChange: ((Float) -> Unit)? = null,
     silhouettesOverride: Boolean? = null, onSilhouettesChange: ((Boolean) -> Unit)? = null,
     showDisplayOptions: Boolean = true, showFavoritesControl: Boolean = true,
-    onQuickChange: ((CatalogCard, String, String, Int) -> Unit)? = null, favoriteRevision: Int = 0, priceRefreshKey: Any? = null) {
+    onQuickChange: ((CatalogCard, String, String, Int) -> Unit)? = null, favoriteRevision: Int = 0, priceRefreshKey: Any? = null,
+    version: CollectionVersion = CollectionVersion.ALL) {
     val favoriteContext = LocalContext.current.applicationContext
     val favoriteDatabase = remember(favoriteContext) { CollectionDatabase(favoriteContext) }
     DisposableEffect(favoriteDatabase) { onDispose { favoriteDatabase.close() } }
@@ -83,18 +88,18 @@ internal fun UnifiedCollectionCatalog(catalog: List<CatalogCard>, owned: List<Co
         }) { Icon(if (key in favorites) Icons.Default.Star else Icons.Default.StarBorder,
             if (key in favorites) "Retirer ${card.name} des favoris" else "Ajouter ${card.name} aux favoris", tint = ListPalette.Gold) }
     }
-    val visible = remember(catalog, owned, scope, set, language, query, details, favoritesOnly, favorites) {
-        UnifiedCollection.catalogCards(catalog, owned, scope, set, language, query, details).filter { !favoritesOnly || MarketPricing.key(it.setCode, it.number) in favorites }
+    val visible = remember(catalog, owned, scope, set, language, query, details, favoritesOnly, favorites, version) {
+        UnifiedCollection.catalogCards(catalog, owned, scope, set, language, query, details, version).filter { !favoritesOnly || MarketPricing.key(it.setCode, it.number) in favorites }
     }
-    val quantities = remember(owned, language) { owned.filter { it.quantity > 0 && (language == "Toutes" || it.language == language) }
-        .groupBy { MarketPricing.key(it.setCode, it.number) }.mapValues { (_, rows) -> rows.sumOf { it.quantity } } }
+    val quantities = remember(owned, language, version) { UnifiedCollection.quantities(owned, language, version) }
     var localCardScale by rememberSaveable { mutableFloatStateOf(1f) }
     val cardScale = cardScaleOverride ?: localCardScale
     val currentScale by rememberUpdatedState(cardScale)
     fun changeCardScale(value: Float) { onCardScaleChange?.invoke(value) ?: run { localCardScale = value } }
-    val totalsBySet = remember(catalog) { catalog.groupingBy { it.setCode }.eachCount() }
-    val collectedBySet = remember(catalog, quantities) {
-        catalog.filter { (quantities[MarketPricing.key(it.setCode, it.number)] ?: 0) > 0 }.groupingBy { it.setCode }.eachCount()
+    val versionCatalogue = remember(catalog, version) { catalog.filter(version::matchesPrint) }
+    val totalsBySet = remember(versionCatalogue) { versionCatalogue.groupingBy { it.setCode }.eachCount() }
+    val collectedBySet = remember(versionCatalogue, quantities) {
+        versionCatalogue.filter { (quantities[MarketPricing.key(it.setCode, it.number)] ?: 0) > 0 }.groupingBy { it.setCode }.eachCount()
     }
     var localSilhouettes by rememberSaveable { mutableStateOf(false) }
     val silhouettes = silhouettesOverride ?: localSilhouettes
@@ -168,7 +173,8 @@ internal fun UnifiedCollectionCatalog(catalog: List<CatalogCard>, owned: List<Co
                 Surface(color = ListPalette.Background, modifier = Modifier.fillMaxWidth().combinedClickable(
                     onClick = { onPreview(card, visible) }, onLongClickLabel = "Gérer cette carte", onLongClick = { onActions(card) })) {
                     Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if(dimMissing && silhouettes && quantity == 0) MissingSilhouette(card, Modifier.size(52.dp, 74.dp)) else CardArtwork(card, Modifier.size(52.dp, 74.dp), language = language.takeIf { it in CardLanguages.supported } ?: card.language, grayscale = dimMissing && quantity == 0)
+                        if(dimMissing && silhouettes && quantity == 0) MissingSilhouette(card, Modifier.size(52.dp, 74.dp)) else CardArtwork(card, Modifier.size(52.dp, 74.dp), language = language.takeIf { it in CardLanguages.supported } ?: card.language,
+                            variant = version.defaultFinish(card), grayscale = dimMissing && quantity == 0)
                         Column(Modifier.weight(1f)) {
                             Text(card.name)
                             Text("${card.setCode} · ${card.number}", style = MaterialTheme.typography.labelSmall)
@@ -211,15 +217,15 @@ internal fun UnifiedCollectionCatalog(catalog: List<CatalogCard>, owned: List<Co
                                         ?: prefs.getString("language", "FR")!!.takeIf { it in CardLanguages.supported } ?: "FR")
                                 }
                                 val finishes = ScanVariants.detect(card).choices
-                                var quickFinish by rememberSaveable(card.setCode, card.number) {
-                                    mutableStateOf(prefs.getString("finish", "Normale")!!.takeIf { it in finishes }
+                                var quickFinish by rememberSaveable(card.setCode, card.number, version) {
+                                    mutableStateOf(version.defaultFinish(card) ?: prefs.getString("finish", "Normale")!!.takeIf { it in finishes }
                                         ?: ScanVariants.detect(card).variant ?: finishes.firstOrNull().orEmpty())
                                 }
                     Column(Modifier.fillMaxWidth().combinedClickable(onClick = { onPreview(card, visible) },
                         onLongClickLabel = "Gérer cette carte", onLongClick = { onActions(card) })
                         .semantics { contentDescription = "${card.name}, $quantity exemplaire(s)" }) {
                         if(dimMissing && silhouettes && quantity == 0) MissingSilhouette(card, Modifier.fillMaxWidth().aspectRatio(if (DeckConstruction.type(card) in listOf("leader", "chef", "base")) 1.4f else 5f / 7f)) else CardArtwork(card, Modifier.fillMaxWidth().aspectRatio(if (DeckConstruction.type(card) in listOf("leader", "chef", "base")) 1.4f else 5f / 7f).testTag("catalog_artwork_${MarketPricing.key(card.setCode, card.number)}"), language = if (!miniatures && onQuickChange != null) quickLanguage else language.takeIf { it in CardLanguages.supported } ?: card.language,
-                            variant = if (!miniatures && onQuickChange != null) quickFinish else null, showLanguageLabel = false, grayscale = dimMissing && quantity == 0)
+                            variant = if (!miniatures && onQuickChange != null) quickFinish else version.defaultFinish(card), showLanguageLabel = false, grayscale = dimMissing && quantity == 0)
                         if (miniatures) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (quantity > 0) "×$quantity" else "Manquante", Modifier.weight(1f), color = ListPalette.Gold, style = MaterialTheme.typography.labelSmall)
                             favoriteButton(card)

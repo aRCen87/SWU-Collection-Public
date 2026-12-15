@@ -22,11 +22,14 @@ internal object ScanPrintCatalogue {
     internal fun parse(json: String): Map<String,List<String>> {
         val root=JSONObject(json);require(root.getString("format")=="SWU_PRINT_FINISHES")
         val cards=root.getJSONObject("cards")
-        return cards.keys().asSequence().associateWith { key ->
+        return cards.keys().asSequence().mapNotNull { key ->
             val array=cards.getJSONArray(key)
-            val values=(0 until array.length()).map { array.getString(it).also { value -> require(value in ScanVariants.options) } }.toSet()
-            ScanVariants.options.filter { it in values }
-        }
+            val values=(0 until array.length()).map { array.getString(it) }.toSet()
+            // The publisher catalogue contains event and token finishes this
+            // scanner does not yet support. Ignore them on this one print;
+            // otherwise one unrelated row discards every exact finish.
+            ScanVariants.options.filter { it in values }.takeIf { it.isNotEmpty() }?.let { key to it }
+        }.toMap()
     }
     fun choices(card: CatalogCard): List<String>? = rows[MarketPricing.key(card.setCode,card.number)]
 }
